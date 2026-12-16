@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tabvious · Demo</title><link rel="icon" href="./assets/tabvious.svg"><style>
+body{font:17px/1.65 system-ui,sans-serif;max-width:900px;margin:60px auto;padding:0 28px;color:#172848;background:#f6f9ff}h1{font-size:48px;line-height:1.12;letter-spacing:-.04em;max-width:700px}h2{margin-top:42px}nav{display:flex;gap:24px}a{color:#134bb4}button{font:inherit;background:#1559d6;color:white;border:0;border-radius:6px;padding:9px 18px;cursor:pointer}input,select{font:inherit;padding:8px;border:1px solid #73859b;border-radius:5px}label{display:block;margin-top:14px}section{border-top:1px solid #c6d5ed;padding:10px 0 30px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}:focus-visible{outline:3px solid #ac4e19;outline-offset:4px}.row{display:flex;flex-wrap:wrap;gap:16px;align-items:center}.image{width:180px;height:70px}small{display:block;color:#506180}
+</style></head><body>
+<nav aria-label="Main"><a href="#examples">Examples</a><a href="#issues">Intentional issues</a></nav>
+<h1>Check a page with Tabvious</h1>
+<p>Start exploring, then choose Buttons. Compare “Start a project” with the + button under Intentional issues.</p>
+<section id="examples"><h2>Accessible examples</h2>
+<p>For accessibility guidance, visit the <a href="https://www.w3.org/WAI/">W3C Web Accessibility Initiative</a>.</p>
+<div class="row"><button id="named">Start a project</button><button aria-pressed="false" onclick="this.setAttribute('aria-pressed',this.getAttribute('aria-pressed')!=='true')">Save for later</button><button disabled>Unavailable</button></div>
+<form onsubmit="event.preventDefault()"><label for="email">Email</label><input id="email" type="email" required aria-describedby="email-help"><small id="email-help">Use your work email address.</small>
+<label for="search" class="sr-only">Search projects</label><input id="search" type="search" placeholder="Search projects">
+<label><input type="checkbox" checked> Send project updates</label><label for="plan">Plan</label><select id="plan"><option>Starter</option><option>Team</option></select></form>
+<p>Switch to Keyboard focus and press Tab on this page. Check whether the preview includes the instructions below the Email field.</p>
+<img class="image" alt="A leaf on a pale green background" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='70'%3E%3Crect width='180' height='70' fill='%23d8e5d1'/%3E%3Cellipse cx='90' cy='35' rx='28' ry='13' fill='%23447755'/%3E%3C/svg%3E">
+<img alt="" width="24" height="24" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E">
+<div hidden><button>Hidden button: should not appear</button></div><div aria-hidden="true">Hidden from accessibility</div><div inert><button>Inert button</button></div>
+</section>
+<section id="issues"><h2>Intentional issues</h2><p>The button, link and text field have no accessible names. The image has no alt attribute. Would you describe it or mark it as decorative?</p><div class="row"><button id="unnamed-button"><span aria-hidden="true">+</span></button><a id="unnamed-link" href="#examples"><span aria-hidden="true">↗</span></a><input id="unnamed-control" type="text"><img id="missing-alt" width="40" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='%23779966'/%3E%3C/svg%3E"></div></section>
+<section><h2>Dynamic content</h2><button onclick="const p=document.createElement('p');p.textContent='This text was added after exploration started.';this.after(p)">Add a paragraph</button><p>Choose Add a paragraph, then find the new text in Reading navigation.</p><iframe title="Unsupported frame example" srcdoc="<h1>Frame content</h1><button>Inside frame</button>"></iframe></section>
+<section><div id="shipping-title" style="font-size:1.5em;font-weight:700;margin-top:42px">Shipping options</div>
+<p>This title looks like the headings above. Does it appear when you filter by Headings?</p></section>
+</body></html>

@@ -1,0 +1,19 @@
+node_modules/
+dist/
+artifacts/
+coverage/
+playwright-report/
+test-results/
+*.log
+*.zip
+.DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local notes and store submission materials
+/private-notes/
+/store/
+/AGENTS.md

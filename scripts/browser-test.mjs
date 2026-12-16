@@ -1,0 +1,218 @@
+import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { readFile, mkdtemp, cp, rm, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import assert from 'node:assert/strict';
+import { checkRegressions } from './regression-test.mjs';
+
+const temporary = await mkdtemp(join(tmpdir(), 'tabvious-browser-'));
+const extension = join(temporary, 'extension');
+await cp(resolve('dist'), extension, { recursive: true });
+const html = await readFile('demo.html');
+const favicon = await readFile('assets/tabvious.svg');
+const server = createServer((request, response) => {
+  const icon = request.url === '/assets/tabvious.svg';
+  response.setHeader('Content-Type', icon ? 'image/svg+xml' : 'text/html');
+  response.end(icon ? favicon : html);
+});
+await new Promise(done => server.listen(0, '127.0.0.1', done));
+let context;
+try {
+  context = await chromium.launchPersistentContext(join(temporary, 'profile'), {
+    channel: 'chromium', headless: true,
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--enable-unsafe-extension-debugging'],
+  });
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const extensionId = new URL(worker.url()).host;
+  const options = await worker.evaluate(() => chrome.sidePanel.getOptions({}));
+  assert.equal(options.path, 'panel.html');
+  assert.equal(await worker.evaluate(() => chrome.action.getTitle({})), 'Open Tabvious');
+  const page = await context.newPage();
+  const failures = [];
+  page.on('pageerror', e => failures.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/demo.html`);
+  assert.equal(await page.title(), 'Tabvious · Demo');
+  const panel = await context.newPage();
+  panel.on('pageerror', e => failures.push(e.message));
+  await panel.setViewportSize({ width: 380, height: 1000 });
+  await panel.goto(`chrome-extension://${extensionId}/panel.html`);
+  await page.bringToFront();
+  await panel.getByText('Allow access to this page', { exact: true }).waitFor();
+  assert.equal(await panel.title(), 'Tabvious');
+  await panel.getByRole('heading', { name: /^Tabvious v/ }).waitFor({ timeout: 5000 });
+  const manifest = await panel.evaluate(() => chrome.runtime.getManifest());
+  assert.equal(manifest.version, JSON.parse(await readFile('package.json', 'utf8')).version);
+  assert.equal(await panel.locator('h1 small').innerText(), 'v' + manifest.version.replace(/\.0$/, ''));
+  assert.equal(manifest.name, 'Tabvious – Screen Reader Preview');
+  assert.equal(manifest.short_name, 'Tabvious');
+  await panel.locator('h1 img').evaluate(img => img.decode());
+  for (const [size, file] of Object.entries({ ...manifest.icons, ...manifest.action.default_icon })) {
+    const dimensions = await panel.evaluate(async path => {
+      const image = new Image();
+      image.src = chrome.runtime.getURL(path);
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }, file);
+    assert.deepEqual(dimensions, [Number(size), Number(size)], file);
+  }
+  console.log('Tabvious name, toolbar title, panel mark and extension icons passed.');
+  assert.equal(await page.locator('[data-tabvious-overlay]').count(), 0);
+  await mkdir('artifacts', { recursive: true });
+  await panel.getByText('Extensions', { exact: true }).waitFor();
+  assert.match(await panel.locator('.access-guide ol').innerText(), /top right.*puzzle piece/);
+  assert.equal(await panel.locator('.access-guide li').count(), 2);
+  await panel.screenshot({ path: 'artifacts/panel-no-access.png', fullPage: true });
+  await panel.getByRole('button', { name: 'Request site access', exact: true }).click();
+  await panel.getByText('Site access requested', { exact: true }).waitFor();
+  await panel.getByText('No Allow button?', { exact: true }).waitFor();
+  await panel.setViewportSize({ width: 320, height: 640 });
+  assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await panel.screenshot({ path: 'artifacts/panel-permission.png', fullPage: true });
+  await panel.setViewportSize({ width: 380, height: 1000 });
+  await panel.getByRole('button', { name: 'Cancel request', exact: true }).press('Enter');
+  await panel.getByRole('button', { name: 'Request site access', exact: true }).waitFor();
+  assert.match(await panel.locator('.access-guide ol').innerText(), /Click Tabvious/);
+  // Chrome may reject an immediate repeat request. The temporary route must
+  // still work in either case, including while the native request is pending.
+  await panel.getByRole('button', { name: 'Request site access', exact: true }).click();
+  const requestError = panel.getByRole('alert');
+  await panel.getByText('Site access requested', { exact: true }).or(requestError).waitFor({ timeout: 4000 });
+  if (await requestError.count()) {
+    assert.match(await requestError.innerText(), /Chrome could not request site access/);
+    assert.match(await panel.locator('.access-guide ol').innerText(), /Click Tabvious/);
+    console.log('Chrome rejected the immediate repeat request. Verified temporary access guide.');
+  }
+  const cdp = await context.browser().newBrowserCDPSession();
+  const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+  const target = targetInfos.find(t => t.url === page.url());
+  assert.ok(target, 'The demo tab target exists');
+  await cdp.send('Extensions.triggerAction', { id: extensionId, targetId: target.targetId });
+  await panel.getByText('Connected', { exact: true }).waitFor();
+  assert.equal(await panel.locator('.access-guide').count(), 0);
+  await requestError.waitFor({ state: 'detached', timeout: 3000 });
+  await panel.getByRole('button', { name: 'Start exploring' }).click();
+  await panel.getByText('Exploration active', { exact: true }).waitFor();
+  assert.equal(await page.locator('[data-tabvious-overlay]').count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY');
+  await panel.getByRole('button', { name: 'Next' }).click();
+  await panel.getByLabel('Element type').selectOption('headings');
+  await panel.getByText('Check a page with Tabvious, heading, level 1.', { exact: true }).waitFor();
+  await panel.getByRole('button', { name: 'Next' }).click();
+  await panel.getByText('Accessible examples, heading, level 2.', { exact: true }).waitFor();
+  await panel.getByRole('tab', { name: /Findings/ }).click();
+  assert.equal(await panel.locator('.findings li').count(), 5);
+  assert.deepEqual(await panel.locator('.findings h3').allTextContents(), [
+    'Unnamed button', 'Unnamed link', 'Unnamed text field', 'Missing alt attribute', 'Looks like a heading'
+  ]);
+  await panel.setViewportSize({ width: 320, height: 720 });
+  assert.ok(await panel.locator('.findings .finding-meta').evaluateAll(rows => rows.every(row => {
+    const title = row.querySelector('h3').getBoundingClientRect();
+    const action = row.querySelector('button').getBoundingClientRect();
+    return title.bottom > action.top && title.right < action.left && action.right <= innerWidth;
+  })), 'Finding titles and actions fit on one row at 320px');
+  await panel.getByRole('button', { name: 'Review 2' }).press('Enter');
+  assert.equal(await panel.locator('.findings li').count(), 2);
+  const heading = panel.locator('.findings li').filter({ hasText: 'Looks like a heading' });
+  await heading.locator('summary').press('Enter');
+  assert.match(await heading.innerText(), /Matches the page’s h2 style/);
+  assert.match(await heading.innerText(), /weight 700/);
+  assert.ok((await heading.locator('details code').innerText()).endsWith('<h2>Shipping options</h2>'));
+  await heading.getByRole('button', { name: 'Locate on page' }).click();
+  await heading.getByText('Highlighted on the page.').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY');
+  await panel.screenshot({ path: 'artifacts/panel-analysis.png', fullPage: true, animations: 'disabled' });
+  await heading.locator('summary').press('Enter');
+  await panel.getByRole('button', { name: 'Issues 3' }).click();
+  assert.equal(await panel.locator('.findings li').count(), 3);
+  await panel.getByRole('button', { name: 'All 5' }).click();
+  await panel.setViewportSize({ width: 380, height: 1000 });
+  await panel.screenshot({ path: 'artifacts/panel-findings.png', fullPage: true });
+  await panel.getByRole('button', { name: 'Locate on page' }).first().click();
+  await panel.getByText('Located: Button. Accessible name missing.').waitFor();
+  await panel.screenshot({ path: 'artifacts/panel-located.png', fullPage: true });
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY');
+  await panel.getByRole('tab', { name: 'Explore', exact: true }).click();
+  await panel.getByText('Accessible examples, heading, level 2.', { exact: true }).waitFor();
+  assert.equal(await panel.locator('.navigation span').innerText(), '2 / 4');
+  await panel.getByRole('button', { name: 'Next' }).click();
+  await panel.getByText('Intentional issues, heading, level 2.', { exact: true }).waitFor();
+  await panel.getByLabel('Keyboard focus', { exact: true }).check();
+  await page.locator('#email').focus();
+  await panel.getByText('Email, text field, required, Use your work email address.', { exact: true }).waitFor();
+  await panel.screenshot({ path: 'artifacts/panel-focus.png', fullPage: true });
+  await page.keyboard.press('Tab');
+  await panel.getByText('Search projects, searchbox.', { exact: true }).waitFor();
+  await page.keyboard.press('Shift+Tab');
+  await panel.getByText('Email, text field, required, Use your work email address.', { exact: true }).waitFor();
+  await panel.getByRole('tab', { name: /Findings/ }).click();
+  await panel.getByRole('button', { name: 'Locate on page' }).first().click();
+  await panel.getByText('Located: Button. Accessible name missing.').waitFor();
+  await panel.getByRole('tab', { name: /Findings/ }).press('ArrowLeft');
+  await panel.getByText('Email, text field, required, Use your work email address.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'email');
+  await panel.getByLabel('Reading navigation', { exact: true }).check();
+  await panel.getByLabel('Element type').selectOption('buttons');
+  await panel.getByText('Start a project, button.', { exact: true }).waitFor();
+  await page.evaluate(() => { const button = document.createElement('button'); button.textContent = 'New dynamic action'; button.id = 'dynamic-action'; document.body.prepend(button); });
+  await panel.waitForFunction(() => document.querySelector('.navigation span')?.textContent?.startsWith('2 /'));
+  await panel.getByRole('button', { name: 'Previous' }).click();
+  await panel.getByText('New dynamic action, button.', { exact: true }).waitFor();
+  await page.locator('#dynamic-action').evaluate(el => el.remove());
+  await panel.getByText('Start a project, button.', { exact: true }).waitFor();
+  await page.locator('#unnamed-button').evaluate(el => el.setAttribute('aria-label', 'Add item'));
+  await panel.getByRole('tab', { name: /Findings/ }).click();
+  await panel.waitForFunction(() => document.querySelectorAll('.findings li').length === 4);
+  await panel.getByRole('tab', { name: 'Explore', exact: true }).click();
+  await mkdir('artifacts', { recursive: true });
+  await panel.screenshot({ path: 'artifacts/panel-active.png', fullPage: true });
+  await panel.locator('.filter').screenshot({ path: 'artifacts/element-type.png' });
+  await panel.setViewportSize({ width: 320, height: 720 });
+  for (const summary of await panel.locator('summary:visible').all()) await summary.click();
+  await panel.screenshot({ path: 'artifacts/panel-expanded.png', fullPage: true, animations: 'disabled' });
+  const arrowPositions = await panel.evaluate(() => {
+    const select = document.querySelector('.filter select');
+    const arrowCenter = select.getBoundingClientRect().right - select.clientLeft - 9 - 7;
+    return Array.from(document.querySelectorAll('summary svg'), svg => {
+      const rect = svg.getBoundingClientRect();
+      return Math.abs(rect.left + rect.width / 2 - arrowCenter);
+    });
+  });
+  assert.equal(arrowPositions.length, 3);
+  assert.ok(arrowPositions.every(offset => offset < 1), 'Disclosure arrows align with the select arrow');
+  await panel.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  assert.equal(await panel.getByLabel('Element type').evaluate(el => getComputedStyle(el).appearance), 'auto');
+  assert.equal(await panel.locator('summary svg').first().evaluate(el => getComputedStyle(el).transitionDuration), '0s');
+  await panel.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
+  for (const summary of await panel.locator('summary:visible').all()) await summary.click();
+  await panel.setViewportSize({ width: 380, height: 1000 });
+  await page.screenshot({ path: 'artifacts/page-highlight.png', fullPage: true });
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.locator('[data-tabvious-overlay]').waitFor({ state: 'detached' });
+  await panel.getByRole('button', { name: 'Start exploring' }).click();
+  await panel.getByText('Exploration active', { exact: true }).waitFor();
+  assert.equal(await page.locator('[data-tabvious-overlay]').count(), 1);
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.locator('[data-tabvious-overlay]').waitFor({ state: 'detached' });
+  await panel.screenshot({ path: 'artifacts/panel-idle.png', fullPage: true });
+  await panel.locator('.speech summary').press('Enter');
+  await panel.setViewportSize({ width: 320, height: 720 });
+  await panel.getByLabel('Local voice').press('Tab');
+  assert.equal(await panel.getByRole('slider').evaluate(el => el.matches(':focus-visible')), true);
+  await panel.screenshot({ path: 'artifacts/panel-settings.png', fullPage: true, animations: 'disabled' });
+  await panel.locator('.speech summary').press('Enter');
+  await panel.setViewportSize({ width: 320, height: 900 });
+  assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await checkRegressions({ page, panel, worker });
+  await panel.getByRole('button', { name: 'Start exploring' }).click();
+  await panel.getByText('Exploration active', { exact: true }).waitFor();
+  await panel.close();
+  await page.locator('[data-tabvious-overlay]').waitFor({ state: 'detached' });
+  assert.deepEqual(failures, []);
+  console.log('Browser checks passed: production MV3 load, panel connection, reading navigation, filters, findings, locate without focus, actual Tab/Shift+Tab focus, mutations, removed elements, repeated start/stop, 320px layout, no page errors.');
+  console.log('Toolbar action grants activeTab on the unmodified production manifest. Manual checks remaining: native site-approval prompt interaction and audible system speech.');
+} finally {
+  await context?.close();
+  await new Promise(done => server.close(done));
+  await rm(temporary, { recursive: true, force: true });
+}
