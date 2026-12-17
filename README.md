@@ -1,6 +1,6 @@
 # <img src="assets/tabvious.svg" width="32" height="32" alt=""> Tabvious
 
-Tabvious is a Chrome extension that previews what a screen reader might announce as you move through a page. The side panel shows the highlighted element’s name, role and state. It also flags issues such as unnamed buttons and low-contrast text.
+Tabvious is a browser extension for Chrome, Edge and Firefox that previews what a screen reader might announce as you move through a page. The side panel shows the highlighted element’s name, role and state. It also flags issues such as unnamed buttons and low-contrast text.
 
 ![Tabvious highlights a heart button next to Add to bag. The preview reports a missing accessible name.](docs/preview.png)
 
@@ -8,17 +8,33 @@ The extension runs locally. It uses the active tab when you grant access, keeps 
 
 Use the preview to learn how markup affects an announcement or to check a page before testing. Tabvious doesn’t implement a full virtual cursor, reproduce NVDA, JAWS or VoiceOver exactly, or certify accessibility compliance. Test with real screen readers and people who use assistive technology.
 
+## Browser support
+
+| Browser | Status | Engine | Minimum version |
+| --- | --- | --- | --- |
+| Google Chrome | [Available in the Chrome Web Store](https://chromewebstore.google.com/detail/tabvious-%E2%80%93-screen-reader/kklgnjnabgednlomglecnncodoljobno) | Chromium | 116 |
+| Microsoft Edge | Submitted to Edge Add-ons, not yet published | Chromium | 116 |
+| Mozilla Firefox (desktop) | In development, build from source | Gecko | 140 |
+
+One codebase produces two builds. Chrome and Edge share the Chromium build and use the side panel. Firefox has its own build and uses the native sidebar. Firefox for Android isn’t supported because it has no sidebar. See the [Firefox notes](docs/firefox.md) for differences.
+
 ## Build and install
 
-You’ll need Node.js 20.19+ or 22.12+, npm and Chrome 116+ with side panel support.
+You’ll need Node.js 20.19+ or 22.12+ and npm. Use Chrome or Edge 116+ or Firefox 140+.
 
 ```sh
 git clone https://github.com/ik/tabvious.git
 cd tabvious
 npm ci
 npm test
-npm run build
+npm run build          # Chrome and Edge, in dist/
+npm run build:firefox  # Firefox, in dist-firefox/
+npm run build:all      # both
 ```
+
+Each build cleans and writes only its own folder.
+
+### Chrome
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Choose **Load unpacked** and select this project's `dist` folder.
@@ -31,6 +47,23 @@ If the panel says **Allow access to this page**, click the puzzle piece at the t
 For access on future visits, choose **Request site access** if available, then **Allow** beside Tabvious in the Extensions menu. Chrome remembers this permission for the site until you revoke it. If **Allow** doesn’t appear, choose **Cancel request** and use the toolbar icon for temporary access. The guide closes once Chrome grants access.
 
 After each build, click Reload for Tabvious in `chrome://extensions`, close the old panel and click the toolbar icon again on the page. You don’t need a backend or an account.
+
+### Edge
+
+1. Open `edge://extensions` and enable **Developer mode**.
+2. Choose **Load unpacked** and select the same `dist` folder.
+3. Use the toolbar icon as in Chrome. The panel’s access guide uses Chrome’s wording in Edge.
+
+### Firefox
+
+1. Run `npm run build:firefox`.
+2. Open `about:debugging#/runtime/this-firefox` and choose **Load Temporary Add-on…**.
+3. Select `dist-firefox/manifest.json`.
+4. Open a webpage, click the puzzle piece and then **Tabvious**. The sidebar opens with temporary access to that tab.
+
+This build is unsigned. Firefox removes a temporary add-on when it closes, and release versions of Firefox install only add-ons signed by Mozilla. A signed version will be available once Tabvious is published on addons.mozilla.org.
+
+Firefox ends temporary access when the tab loads a new page. Click the toolbar button again, or choose **Always allow on this site** in the sidebar to keep access for that site.
 
 The build checks that the manifest, package and lockfile all use `1.0.0` for the first release. The panel displays `v1.0`.
 
@@ -106,6 +139,8 @@ Chrome grants no host access at installation. The background worker opens the pa
 
 For ongoing access, `optional_host_permissions` declares HTTP/HTTPS patterns. Tabvious uses Chrome’s `permissions.addHostAccessRequest` API to request access only to the current site. Revoke it in Chrome’s extension site access settings.
 
+The Firefox build requests `activeTab` and `scripting` and declares a sidebar in place of `sidePanel`. Firefox also grants no host access at installation. **Always allow on this site** calls `permissions.request` for the current site only, and Firefox asks you to confirm. Revoke it under **Permissions** in `about:addons`. The Firefox manifest declares that the extension collects no data.
+
 The extension uses Chrome’s `tabs` methods to find the active tab and connect to it without requesting the `tabs` permission. It uses no debugger access, storage, analytics, accounts, AI services or external requests. The content script shares page snapshots only with the panel and never saves them. The extension’s CSP blocks network connections from its pages. The demo opens the W3C link only when you click it.
 
 When a name or description can pull in a password field through a label, an ARIA reference, or embedded content, the analyzer withholds the affected result before computing it. This may also suppress safe text in the same name or description. Withheld names are excluded from missing-name findings. The extension cannot identify arbitrary secrets a site renders as ordinary page text.
@@ -114,14 +149,18 @@ When a name or description can pull in a password field through a label, an ARIA
 
 | File | What it does |
 | --- | --- |
-| [Extension manifest](public/manifest.json) | Declares the Chrome permissions, service worker and side panel. |
-| [Toolbar action](src/background.ts) | Opens the side panel. |
+| [Chromium manifest](public/manifest.json) | Declares the Chrome and Edge permissions, service worker and side panel. |
+| [Firefox manifest keys](manifests/firefox.json) | Replace the Chromium-only keys with the sidebar, background script and Firefox settings. |
+| [Toolbar action](src/background.ts) and its [Firefox version](src/background.firefox.ts) | Open the side panel or sidebar. |
+| Browser adapters for [Chromium](src/browser/chromium.tsx) and [Firefox](src/browser/firefox.tsx) | Hold restricted-page detection, access guides and browser wording. |
 | [Panel](src/panel.tsx) and [styles](src/panel.css) | Handle access, navigation and findings. |
 | [Content script](src/content.ts) | Follows page changes and keyboard focus, and draws the highlight. |
 | [Analysis](src/analysis.ts) | Computes names, roles, descriptions and announcements. |
 | [Visual checks](src/visual.ts), [contrast](src/contrast.ts) and [keyboard checks](src/keyboard.ts) | Identify issues and suggest elements for manual review. |
 | [Playback](src/playback.ts) | Controls local speech and auto-play timing. |
-| [Tests](tests) and [browser checks](scripts/browser-test.mjs) | Exercise the analyzer and the extension in Chromium. |
+| [Tests](tests), [Chromium checks](scripts/browser-test.mjs) and [Firefox checks](scripts/firefox-test.mjs) | Exercise the analyzer and the extension in each browser. |
+
+Everything else is shared by both builds.
 
 ## How analysis works
 
@@ -159,7 +198,13 @@ The analysis updates after DOM changes, input and resizing. **Recheck** refreshe
 
 The browser suite verifies both permission guides, visual heading/button/link matches, cloned slides, nested and textless targets, linked titles, low contrast, keyboard access, independent highlights on a shared target, role repairs, manual rechecks and jumps from reading to analysis. It also checks password handling with simulated speech, reading and focus restoration after Locate, closed disclosures, input latency on 3,001 elements, reinserted nodes, replacement bodies, standalone SVG, separate windows, nested scrolling, Chrome internal pages and title announcements. The timing check measures synchronous input event handling only. Playback tests also cover adaptive timing, keyboard pause and resume, speed changes, filter boundaries, replay, speech completion and fallback, disconnection and responsive layouts.
 
-Check audible system speech and Chrome’s optional site access approval prompt manually. The automated toolbar action opens the registered side panel. The tests also run the controls in an extension page to keep screenshot sizes consistent.
+`npm run test:firefox` loads `dist-firefox` as a temporary add-on in an installed Firefox with a disposable profile. Set `FIREFOX_BIN` to test another copy, such as Firefox ESR. It clicks the real toolbar button, drives the native sidebar and covers navigation, filters, findings, focus tracking, speech settings, tab and window changes, reloads, site access, protected pages and cleanup. `npm run lint:firefox` runs Mozilla’s `web-ext lint` on the build.
+
+Check audible system speech and Chrome’s optional site access approval prompt manually. In Firefox, also check the confirmation prompt for **Always allow on this site**. The automated toolbar action opens the registered side panel. The tests also run the controls in an extension page to keep screenshot sizes consistent.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the shared and browser-specific code, and what to test before a pull request.
 
 ## License and branding
 
