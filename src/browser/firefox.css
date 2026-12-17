@@ -1,0 +1,39 @@
+/* Firefox equivalents of the -webkit- progress and slider rules in panel.css. */
+.start-state > .actions { margin-top: 14px; }
+@media (forced-colors: none) {
+  progress { background: var(--line); border-radius: 3px; }
+  progress::-moz-progress-bar { background: var(--blue); border-radius: 3px; }
+  .speed input::-moz-range-track { height: 4px; border-radius: 4px; background: var(--line); }
+  .speed input::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--blue); }
+  .speed input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--blue); }
+  .speed input:hover::-moz-range-thumb { outline: 3px solid var(--blue-soft); }
+}
+
+/* Firefox can open the sidebar narrower than 320px. Keep controls full height. */
+@media (width < 320px) {
+  main { --gap: clamp(8px, 4vw, 12px); }
+  main header { row-gap: 8px; }
+  main .page-line { flex-wrap: wrap; gap: 3px 6px; padding-block: 7px; }
+  main .host { flex-basis: 9ch; }
+  main .start-state { padding-top: 14px; }
+  main .start-state h2 { font-size: 1.35rem; }
+  main .start-state > p { margin-bottom: 12px; }
+  main .tabs { gap: 14px; }
+  main .mode:not(.expanded) { padding-block: 6px; column-gap: 8px; }
+  main .mode label { gap: 5px; }
+  main .filter { margin-bottom: 10px; }
+  main .announcement, main #findings-panel { padding-top: 10px; }
+  main .spoken { margin: 6px 0 10px; }
+  main .spoken p { font-size: 1.5rem; }
+  main .transport { grid-template-columns: 1.1fr 1.2fr 1fr; gap: 4px; margin: 10px 0 6px; }
+  main .speed { gap: 8px; }
+  main dl { grid-template-columns: 35% minmax(0, 1fr); gap: 5px 8px; }
+  main .finding-filters button { padding-inline: 6px; }
+}
+
+@media (width < 260px) {
+  main .filter { flex-direction: column; align-items: stretch; gap: 4px; }
+  main .filter select { width: 100%; }
+  main .transport button svg { display: none; }
+  main .related-finding { flex-wrap: wrap; }
+}

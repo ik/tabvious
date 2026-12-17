@@ -48,7 +48,9 @@ export function exposed(el: Element): boolean {
   for (let details = el.parentElement?.closest('details:not([open])'); details; details = details.parentElement?.closest('details:not([open])')) {
     if (!details.querySelector(':scope > summary')?.contains(el)) return false;
   }
-  return !el.closest('[inert], [data-tabvious-overlay], script, style, noscript, template, head') && !isInaccessible(el);
+  return !el.closest('[inert], [data-tabvious-overlay], script, style, noscript, template, head') &&
+    // Firefox content scripts reject the library's unbound defaultView.getComputedStyle.
+    !isInaccessible(el, { getComputedStyle: node => getComputedStyle(node) });
 }
 export function roleOf(el: Element): string { return getRole(el) || (el.matches('input:not([type=hidden]),select,textarea') ? 'control' : 'generic'); }
 export function isSemantic(el: Element): boolean { return supported.has(roleOf(el)) || roleOf(el) === 'control'; }

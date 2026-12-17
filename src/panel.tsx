@@ -2,20 +2,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createRoot } from 'react-dom/client';
 import { cancelSpeech, usePlayback } from './playback';
 import type { Command, Filter, Finding, Item, Mode, Snapshot } from './types';
+import { AccessGuide, SiteAccess, connectError, loadHint, onAccessChange, removeHostAccessRequest, requestError, requestHostAccess, restrictedPage, restrictedPageError } from '#browser';
+import { Icon } from './icon';
 import './panel.css';
 
 const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.().version;
-
-function restrictedPage(url?: string) {
-  if (!url) return false; // Chrome can withhold this until the extension has access.
-  const { protocol, hostname, pathname } = new URL(url);
-  return !['https:', 'http:', 'file:'].includes(protocol) || hostname === 'chromewebstore.google.com' ||
-    (hostname === 'chrome.google.com' && /^\/webstore(?:\/|$)/.test(pathname)) ||
-    (hostname === 'microsoftedge.microsoft.com' && /^\/addons(?:\/|$)/.test(pathname));
-}
-function restrictedPageError(error: unknown) {
-  return /(?:chrome(?:-extension|-untrusted|-search)?|devtools|edge):\/\/|about:blank|extensions gallery cannot be scripted|Chrome Web Store/i.test(String(error));
-}
 
 function App() {
   const [status, setStatus] = useState<'idle' | 'loading' | 'active' | 'error'>('idle');
@@ -60,9 +51,11 @@ function App() {
   async function checkAccess() {
     const attempt = generation.current;
     if (!supported) return unsupportedPage();
+    let url: string | undefined;
     try {
       const [target] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (attempt !== generation.current) return;
+      url = target?.url;
       if (!target?.id || restrictedPage(target.url)) return unsupportedPage();
       const [probe] = await chrome.scripting.executeScript({
         target: { tabId: target.id },
@@ -73,7 +66,7 @@ function App() {
       setHost(probe.result || 'Current page'); setAccess('ready');
     } catch (error) {
       if (attempt !== generation.current) return;
-      if (restrictedPageError(error)) return unsupportedPage();
+      if (restrictedPageError(error, url)) return unsupportedPage();
       setAccess(previous => previous === 'requested' ? previous : 'required'); setHost('Current page');
     }
   }
@@ -82,30 +75,32 @@ function App() {
     try {
       const [target] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!target?.id || attempt !== generation.current) return;
-      await chrome.permissions.addHostAccessRequest({ tabId: target.id });
+      await requestHostAccess(target.id);
       if (attempt !== generation.current) {
-        await chrome.permissions.removeHostAccessRequest({ tabId: target.id }).catch(() => {});
+        await removeHostAccessRequest(target.id);
         return;
       }
       requestTab.current = target.id;
       setAccess('requested'); setError('');
     } catch {
-      if (attempt === generation.current) setError('Chrome could not request site access. Use the steps below for this tab. For local files, enable “Allow access to file URLs” in extension details.');
+      if (attempt === generation.current) setError(requestError);
     }
   }
   function clearRequest() {
     const tabId = requestTab.current;
     requestTab.current = null;
-    if (tabId != null) void chrome.permissions.removeHostAccessRequest({ tabId }).catch(() => {});
+    if (tabId != null) void removeHostAccessRequest(tabId);
   }
   async function start() {
     disconnect(); setTab('explore');
     const attempt = generation.current;
     setStatus('loading'); setError(''); setData(null);
+    let url: string | undefined;
     try {
-      if (!supported) throw new Error('Load the dist folder as an unpacked Chrome extension to explore a page.');
+      if (!supported) throw new Error(loadHint);
       const [target] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!target?.id) throw new Error('Open a webpage and try again.');
+      url = target.url;
       if (attempt !== generation.current) return;
       if (restrictedPage(target.url)) { stop(); return unsupportedPage(); }
       await chrome.scripting.executeScript({ target: { tabId: target.id }, files: ['content.js'] });
@@ -128,9 +123,9 @@ function App() {
       connection.postMessage({ type: 'start', mode, filter } satisfies Command);
     } catch (error) {
       if (attempt !== generation.current) return;
-      if (restrictedPageError(error)) { stop(); return unsupportedPage(); }
+      if (restrictedPageError(error, url)) { stop(); return unsupportedPage(); }
       disconnect(); setStatus('error');
-      setError('Tabvious couldn’t connect. Check site access in Chrome and try again.');
+      setError(connectError);
       void checkAccess();
     }
   }
@@ -145,7 +140,7 @@ function App() {
     const activation = (message: { type?: string }) => { if (message.type === 'activation') void checkAccess(); };
     chrome.runtime.onMessage.addListener(activation);
     const granted = () => { void checkAccess(); };
-    chrome.permissions.onAdded.addListener(granted);
+    const unwatch = onAccessChange(granted, () => { stop(); setAccess('checking'); void checkAccess(); });
     window.addEventListener('focus', granted);
     chrome.tabs.onActivated.addListener(changed);
     const updated = (tabId: number, change: { status?: string }) => {
@@ -159,7 +154,7 @@ function App() {
     chrome.tabs.onUpdated.addListener(updated);
     const hide = () => { clearRequest(); disconnect(); };
     window.addEventListener('pagehide', hide);
-    return () => { chrome.tabs.onUpdated.removeListener(updated); chrome.runtime.onMessage.removeListener(activation); chrome.permissions.onAdded.removeListener(granted); window.removeEventListener('focus', granted); chrome.tabs.onActivated.removeListener(changed); window.removeEventListener('pagehide', hide); disconnect(); };
+    return () => { chrome.tabs.onUpdated.removeListener(updated); chrome.runtime.onMessage.removeListener(activation); unwatch(); window.removeEventListener('focus', granted); chrome.tabs.onActivated.removeListener(changed); window.removeEventListener('pagehide', hide); disconnect(); };
   }, []);
   useEffect(() => {
     if (access === 'ready' && status === 'idle') setError('');
@@ -243,6 +238,7 @@ function App() {
         <ModeChoice mode={mode} onChange={changeMode} expanded />
         <button className="primary start" onClick={start}>Start exploring <Icon name="next" /></button>
         <SpeechSettings player={player} />
+        {access === 'ready' && <SiteAccess key={host} />}
       </>}
     </section>}
 
@@ -390,36 +386,6 @@ function Findings({ data, send }: { data: Snapshot; send: (command: Command) => 
   </>;
 }
 
-function AccessGuide({ requested, request, cancel }: { requested: boolean; request: () => void; cancel: () => void }) {
-  return <div className="access-guide">
-    <h2>{requested ? 'Approve access in Chrome' : 'Allow access to this page'}</h2>
-    <p>{requested ? 'Chrome will remember your choice for this site. You can revoke access in Chrome.' :
-      'Give Tabvious temporary access to this tab. The panel updates automatically.'}</p>
-    <div className="chrome-guide" aria-hidden="true">
-      <div className="toolbar-sketch">
-        <span><Icon name="star" /></span>
-        <b><Icon name="puzzle" /></b>
-        <Icon name="profile" /><Icon name="more" />
-      </div>
-      <div className="menu-sketch">Extensions
-        <div><img src="icons/tabvious-32.png" alt="" width="16" height="16" />Tabvious
-          {requested ? <strong>Allow</strong> : <Icon name="pointer" />}
-        </div>
-      </div>
-    </div>
-    <ol>
-      <li>At the <strong>top right</strong> of Chrome, click the puzzle piece to open <strong>Extensions</strong>.</li>
-      <li>{requested ? <>Click <strong>Allow</strong> next to <strong>Tabvious</strong>.</> :
-        <>Click <strong>Tabvious</strong>. If it’s pinned, you can click its blue icon directly.</>}</li>
-    </ol>
-    {typeof chrome.permissions.addHostAccessRequest === 'function' && <div className="actions">
-      <p>{requested ? <><strong>No Allow button?</strong> Cancel the request, then select Tabvious for this tab only.</> :
-        <>For future visits, you can grant access to this site only.</>}</p>
-      <button onClick={requested ? cancel : request}>{requested ? 'Cancel request' : 'Request site access'}</button>
-    </div>}
-  </div>;
-}
-
 function Announcement({ text }: { text: string }) {
   const paragraph = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -509,28 +475,6 @@ function ElementDetails({ item }: { item: Item }) {
       <p>Tabvious uses dom-accessibility-api for this preview. What you hear depends on your browser and screen reader.</p>
     </details>
   </>;
-}
-
-const paths = {
-  puzzle: 'M4 4h4V3a2 2 0 0 1 4 0v1h4v4h1a2 2 0 0 1 0 4h-1v5h-4v-1a2 2 0 0 0-4 0v1H3v-5h1a2 2 0 0 0 0-4H3V5a1 1 0 0 1 1-1Z',
-  star: 'm10 2 2.4 5 5.6.8-4 4 .9 5.6-4.9-2.7-4.9 2.7.9-5.6-4-4L7.6 7Z',
-  profile: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12.5 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM5 16q1-4 5-4t5 4',
-  more: 'M10 4v.5m0 5v.5m0 5v.5',
-  pointer: 'm4 2 13 9-6 1-3 6Z',
-  down: 'm5 7.5 5 5 5-5',
-  warning: 'M8.6 3.6a1.6 1.6 0 0 1 2.8 0l6.6 11.1a1.6 1.6 0 0 1-1.4 2.4H3.4A1.6 1.6 0 0 1 2 14.7ZM10 7.5V11m0 3v.1',
-  review: 'M1.5 10Q5 3.8 10 3.8T18.5 10Q15 16.2 10 16.2T1.5 10ZM12.6 10a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 1 1 5.2 0Z',
-  check: 'm3.5 10.5 4.2 4.2 8.8-9',
-  lock: 'M6 8V6a4 4 0 0 1 8 0v2M5 8h10a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 18H5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 5 8ZM10 12v2',
-  prev: 'M12 4 6 10l6 6', next: 'm8 4 6 6-6 6',
-  play: 'M5 3.5 16 10 5 16.5Z', pause: 'M5 4h3v12H5zm7 0h3v12h-3z', stop: 'M5 5h10v10H5z',
-  replay: 'M3 4v5h5M3.3 9a7 7 0 1 1 1.6 5.6',
-  locate: 'M10 2v3m0 10v3M2 10h3m10 0h3M10 4a6 6 0 1 1 0 12 6 6 0 1 1 0-12Zm0 5v2m-1-1h2'
-};
-function Icon({ name }: { name: keyof typeof paths }) {
-  const solid = name === 'play' || name === 'pause' || name === 'stop';
-  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill={solid ? 'currentColor' : 'none'}
-    stroke="currentColor" strokeWidth={solid ? 1 : 1.6} strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

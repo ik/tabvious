@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  chromium:
+    name: Chromium Build and Browser Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Check that the package holds no Firefox code
+        run: |
+          ! grep -rlE "sidebarAction|sidebar_action|gecko" dist
+      - run: npx playwright install --with-deps chromium
+      - run: xvfb-run -a npm run test:browser
+
+  firefox:
+    name: Firefox Build, Validation and Browser Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:firefox
+      - name: Check that the package holds no Chromium-only code
+        run: |
+          ! grep -rlE "sidePanel|side_panel|service_worker|minimum_chrome_version|addHostAccessRequest" dist-firefox
+      - run: npm run lint:firefox
+      # The runner image ships Firefox. The test starts it headless with a disposable profile.
+      - run: firefox --version
+      - run: npm run test:firefox
