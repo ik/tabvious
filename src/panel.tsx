@@ -10,7 +10,8 @@ function restrictedPage(url?: string) {
   if (!url) return false; // Chrome can withhold this until the extension has access.
   const { protocol, hostname, pathname } = new URL(url);
   return !['https:', 'http:', 'file:'].includes(protocol) || hostname === 'chromewebstore.google.com' ||
-    (hostname === 'chrome.google.com' && /^\/webstore(?:\/|$)/.test(pathname));
+    (hostname === 'chrome.google.com' && /^\/webstore(?:\/|$)/.test(pathname)) ||
+    (hostname === 'microsoftedge.microsoft.com' && /^\/addons(?:\/|$)/.test(pathname));
 }
 function restrictedPageError(error: unknown) {
   return /(?:chrome(?:-extension|-untrusted|-search)?|devtools|edge):\/\/|about:blank|extensions gallery cannot be scripted|Chrome Web Store/i.test(String(error));
@@ -232,7 +233,7 @@ function App() {
       {needsAccess ? <AccessGuide requested={access === 'requested'} request={requestAccess}
         cancel={() => setAccess('required')} /> : access === 'unsupported' ? <>
         <h2>Open a webpage to begin</h2>
-        <p>Click Tabvious on an HTML page. It can’t inspect Chrome pages, the Chrome Web Store, PDFs or standalone SVGs.</p>
+        <p>Open an HTML page and click Tabvious. It can’t inspect internal browser pages, browser extension stores, PDFs or standalone SVGs.</p>
       </> : loading || access === 'checking' ? <>
         <h2>{loading ? 'Preparing the page…' : 'Checking page access…'}</h2>
         {loading && <button onClick={() => stop()}>Cancel</button>}

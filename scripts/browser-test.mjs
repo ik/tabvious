@@ -20,7 +20,7 @@ await new Promise(done => server.listen(0, '127.0.0.1', done));
 let context;
 try {
   context = await chromium.launchPersistentContext(join(temporary, 'profile'), {
-    channel: 'chromium', headless: true,
+    channel: process.env.BROWSER_CHANNEL ?? 'chromium', headless: true,
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--enable-unsafe-extension-debugging'],
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
