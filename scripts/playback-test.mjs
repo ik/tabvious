@@ -37,10 +37,14 @@ export async function checkPlayback({ page, panel, button, filter, announcement,
   await button('Replay').waitFor();
   assert.equal(await button('Next').isDisabled(), true);
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY');
+  // Hold playback on each item with the speech mock so manual actions
+  // don't race the one-second auto-advance timer on slow runners.
+  await read.check();
   await button('Replay').click();
   await announcement('Welcome, heading, level 1.');
   await button('Pause').click();
   await button('Resume').click();
+  await button('Pause').waitFor();
   await button('Next').click();
   await announcement('Our plans, heading, level 2.');
   await button('Auto-play').waitFor();
@@ -71,6 +75,7 @@ export async function checkPlayback({ page, panel, button, filter, announcement,
   assert.equal(await panel.locator('.transport').count(), 0);
   await panel.getByLabel('Reading navigation', { exact: true }).check();
   await button('Auto-play').waitFor();
+  await read.uncheck();
   await stop();
 
   // The speech mock installed in checkRegressions emits end/error only on request.
