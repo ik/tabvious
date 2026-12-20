@@ -13,7 +13,7 @@ Use the preview to learn how markup affects an announcement or to check a page b
 | Browser | Status | Engine | Minimum version |
 | --- | --- | --- | --- |
 | Google Chrome | [Available in the Chrome Web Store](https://chromewebstore.google.com/detail/tabvious-%E2%80%93-screen-reader/kklgnjnabgednlomglecnncodoljobno) | Chromium | 116 |
-| Microsoft Edge | Submitted to Edge Add-ons, not yet published | Chromium | 116 |
+| Microsoft Edge | [Available in Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/hgpkeofmobbijbokfdamneohemdbalom) | Chromium | 116 |
 | Mozilla Firefox (desktop) | In development, build from source | Gecko | 140 |
 
 One codebase produces two builds. Chrome and Edge share the Chromium build and use the side panel. Firefox has its own build and uses the native sidebar. Firefox for Android isn’t supported because it has no sidebar. See the [Firefox notes](docs/firefox.md) for differences.
@@ -212,4 +212,4 @@ The source code and documentation are available under the [MIT License](LICENSE)
 
 The Tabvious name, logos and extension icons are outside the scope of that license. If you publish your own version, use a different product name and replace the artwork in `assets/` and `public/icons/` unless you have permission to use the Tabvious branding.
 
-Designed and developed by [İlker Kurtel](https://www.ilkerkurtel.com).
+Made by [İlker Kurtel](https://www.ilkerkurtel.com).
