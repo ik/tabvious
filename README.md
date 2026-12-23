@@ -14,7 +14,7 @@ Use the preview to learn how markup affects an announcement or to check a page b
 | --- | --- | --- | --- |
 | Google Chrome | [Available in the Chrome Web Store](https://chromewebstore.google.com/detail/tabvious-%E2%80%93-screen-reader/kklgnjnabgednlomglecnncodoljobno) | Chromium | 116 |
 | Microsoft Edge | [Available in Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/hgpkeofmobbijbokfdamneohemdbalom) | Chromium | 116 |
-| Mozilla Firefox (desktop) | In development, build from source | Gecko | 140 |
+| Mozilla Firefox (desktop) | [Available in Firefox Add-ons](https://addons.mozilla.org/firefox/addon/tabvious-screen-reader-preview/) | Gecko | 140 |
 
 One codebase produces two builds. Chrome and Edge share the Chromium build and use the side panel. Firefox has its own build and uses the native sidebar. Firefox for Android isn’t supported because it has no sidebar. See the [Firefox notes](docs/firefox.md) for differences.
 
@@ -61,7 +61,7 @@ After each build, click Reload for Tabvious in `chrome://extensions`, close the 
 3. Select `dist-firefox/manifest.json`.
 4. Open a webpage, click the puzzle piece and then **Tabvious**. The sidebar opens with temporary access to that tab.
 
-This build is unsigned. Firefox removes a temporary add-on when it closes, and release versions of Firefox install only add-ons signed by Mozilla. A signed version will be available once Tabvious is published on addons.mozilla.org.
+This build is unsigned. Firefox removes a temporary add-on when it closes, and release versions of Firefox install only add-ons signed by Mozilla. For a signed version, install Tabvious from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/tabvious-screen-reader-preview/).
 
 Firefox ends temporary access when the tab loads a new page. Click the toolbar button again, or choose **Always allow on this site** in the sidebar to keep access for that site.
 
